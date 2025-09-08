@@ -3,9 +3,10 @@ import os
 import pandas as pd
 from telethon import TelegramClient
 
-api_id = 123456
-api_hash = "your_api_hash"
-channel_username = "https://t.me/example_channel"
+# данные из my.telegram.org
+api_id = 123456     # замени на свой api_id
+api_hash = "your_api_hash"  # замени на свой api_hash
+channel_username = "https://t.me/example_channel"  # ссылка на канал
 
 client = TelegramClient("parser_session", api_id, api_hash)
 
@@ -14,51 +15,53 @@ async def main():
     await client.start()
     channel = await client.get_entity(channel_username)
 
-    file_name = "messages.csv"
-    last_id = 0
+    file_name = "massage.csv"
 
-    # если файл уже существует - читаем последний ID
+    # загружаем уже сохранённых пользователей
     if os.path.exists(file_name):
         df_old = pd.read_csv(file_name)
-        if not df_old.empty:
-            last_id = df_old["id"].max()
-            print(f"📌 Последний сохранённый ID: {last_id}")
+        saved_users = set(df_old["username"].dropna().tolist())
+    else:
+        df_old = pd.DataFrame()
+        saved_users = set()
 
-    messages = []
+    new_users = []
     count = 0
 
-    async for message in client.iter_messages(channel, min_id=last_id):  
-        if message.sender_id:
-            try:
-                sender = await message.get_sender()
-                username = sender.username if sender.username else "Нет username"
-            except:
-                username = "Неизвестно"
-        else:
-            username = "Системное сообщение"
+    async for message in client.iter_messages(channel):
+        if not message.sender_id:
+            continue
 
-        messages.append({
-            "id": message.id,
-            "date": message.date.strftime("%Y-%m-%d %H:%M:%S"),
-            "username": username,
-            "text": message.text
+        try:
+            sender = await message.get_sender()
+            username = sender.username if sender.username else f"id_{sender.id}"
+        except:
+            username = f"id_{message.sender_id}"
+
+        # проверяем, был ли уже этот пользователь
+        if username in saved_users:
+            continue
+
+        new_users.append({
+            "id": sender.id,
+            "username": username
         })
+        saved_users.add(username)
 
         count += 1
-        if count % 100 == 0:
-            print(f"Собрано {count} новых сообщений...")
+        if count % 50 == 0:
+            print(f"Собрано {count} уникальных пользователей...")
 
-    if messages:
-        df_new = pd.DataFrame(messages)
-        if os.path.exists(file_name):
-            df_old = pd.read_csv(file_name)
+    if new_users:
+        df_new = pd.DataFrame(new_users)
+        if not df_old.empty:
             df = pd.concat([df_old, df_new], ignore_index=True)
         else:
             df = df_new
         df.to_csv(file_name, index=False, encoding="utf-8-sig")
-        print(f"✅ Добавлено {count} новых сообщений (всего: {len(df)})")
+        print(f"✅ Добавлено {count} новых пользователей (всего: {len(df)})")
     else:
-        print("ℹ️ Новых сообщений нет")
+        print("ℹ️ Новых пользователей нет")
 
 
 with client:
